@@ -1,169 +1,189 @@
+// src/pages/Reports.tsx
+// الكود الكامل والمحدث
+
+import { useReactToPrint } from "react-to-print";
+import { useRef, useState, useEffect } from "react";
+import { useParams } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
-import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
-  Printer,
-  Share2,
-  Download,
-  FileText,
-  Calendar,
-  User,
-  Activity,
-  Stethoscope,
-  Microscope,
+  Printer, Share2, FileText, Calendar, User, Activity, Stethoscope, Microscope, Loader2, ArrowLeft, AlertTriangle
 } from "lucide-react";
 import { toast } from "sonner";
-import { useRef, useState } from "react";
-// @ts-ignore
-import html2pdf from 'html2pdf.js';
+
+// ### التعديلات هنا ###
+import { PatientService, ReportService, Patient, Report, DoctorService } from "@/services/api";
+import ShareReportModal from '@/components/ShareReportModal'; // 1. استيراد المكون الجديد
+import "@/styles/print.css";
 
 export default function Reports() {
-  const { t, i18n } = useTranslation();
-  const isRTL = i18n.language === 'ar';
   const reportRef = useRef<HTMLDivElement>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const params = useParams();
+  const patientId = params.id;
 
+  const [patient, setPatient] = useState<Patient | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // ### التعديلات هنا ###
+  const [isShareModalOpen, setShareModalOpen] = useState(false); // 2. State للتحكم بالنافذة
 
-  // Load data from localStorage (saved by ResultsViewer or Diagnosis page)
-  const savedData = JSON.parse(localStorage.getItem('lastDiagnosisResult') || '{}');
-  const patient = savedData.patient || { id: 'N/A', name: 'Unknown Patient', age: 0, gender: 'N/A' };
-  const result = savedData.result || {};
+  const handlePrintAction = useReactToPrint({
+    contentRef: reportRef,
+    documentTitle: `MS-DIAG_Report_${patient?.First_name}_${patient?.Patient_id}_Dr_${report?.doctor_name ? report.doctor_name.replace(/\s+/g, '_') : 'Sarah_Ahmed'}`,
+    onAfterPrint: () => toast.success("Report processed successfully"),
+  });
 
-  // Extract real data from backend response
-  const reportSummary = result.report_summary || [];
-  const lesionLocations = result.lesion_locations || [];
-  const imageUrls = result.image_urls || [];
+  useEffect(() => {
+    if (!patientId) {
+      setError("Patient ID is missing from the URL.");
+      setLoading(false);
+      return;
+    }
 
-  // Fallback to basic display if no report_summary
-  const displayImage = imageUrls[0] || result.image_url || savedData.image || "/images/mri-scan-sample.jpg";
+    const fetchData = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const patientData = await PatientService.getById(patientId);
+        setPatient(patientData);
 
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const handleShare = () => {
-    toast.success("Report link copied to clipboard");
-  };
-
-  const handleDownload = async () => {
-    if (!reportRef.current) return;
-
-    setIsGenerating(true);
-    toast.info("Generating PDF...");
-
-    const element = reportRef.current;
-    const opt = {
-      margin: 5,
-      filename: `NeuroScan_Report_${patient.id}_${new Date().toISOString().split('T')[0]}.pdf`,
-      image: { type: 'jpeg' as const, quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true },
-      jsPDF: { unit: 'mm' as const, format: 'a4' as const, orientation: 'portrait' as const }
+        const reportData = await ReportService.getByPatientId(patientId);
+        if (!reportData) {
+          // هذه ليست رسالة خطأ، بل حالة متوقعة
+          setError("No report found for this patient.");
+        } else {
+          setReport(reportData);
+        }
+      } catch (err) {
+        const errorMessage = (err as Error).message;
+        setError(errorMessage);
+        // لا تعرض toast إذا كان الخطأ هو عدم وجود تقرير
+        if (!errorMessage.includes("No report found")) {
+          toast.error(errorMessage);
+        }
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
     };
 
-    try {
-      await html2pdf().set(opt).from(element).save();
-      toast.success("PDF downloaded successfully");
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to generate PDF");
-    } finally {
-      setIsGenerating(false);
-    }
+    fetchData();
+  }, [patientId]);
+
+  // ### التعديلات هنا ###
+  // 3. تعديل دالة handleShare لتفتح النافذة
+  const handleShare = () => {
+    setShareModalOpen(true);
   };
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="flex justify-center items-center h-64">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <p className="ml-2 text-muted-foreground">Loading Patient Report...</p>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  // عرض رسالة الخطأ أو عدم وجود تقرير
+  if (error || !report || !patient) {
+    return (
+      <DashboardLayout>
+        <div className="text-center p-8 max-w-lg mx-auto bg-card border rounded-lg shadow-sm mt-10">
+          <AlertTriangle className="mx-auto h-12 w-12 text-orange-400" />
+          <h2 className="mt-4 text-xl font-semibold">
+            {error === "No report found for this patient." ? "No Report Available" : "Could Not Load Data"}
+          </h2>
+          <p className="mt-2 text-muted-foreground">
+            {error === "No report found for this patient."
+              ? `There is currently no diagnosis report available for patient ${patient?.First_name || ''} ${patient?.Last_name || ''} (ID: ${patientId}).`
+              : `An error occurred: ${error || "Unknown error"}`
+            }
+          </p>
+          <Button asChild className="mt-6">
+            <a href="/patients"><ArrowLeft className="mr-2 h-4 w-4" /> Go Back to Patients List</a>
+          </Button>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  const reportSummary = report.report_summary || [];
+  const lesionLocations = report.lesion_locations || [];
+  const displayImage = report.image_urls?.[0] || report.image_url || "/images/mri-scan-sample.jpg";
 
   return (
     <DashboardLayout>
+      {/* ### التعديلات هنا ### */}
+      {/* 4. إضافة المكون وتمرير الخصائص اللازمة */}
+      <ShareReportModal
+        isOpen={isShareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        reportId={report.report_id}
+      />
+
       <div className="max-w-5xl mx-auto space-y-6 print:space-y-0 print:max-w-none print:w-full">
-        {/* Actions Bar - Hidden in Print */}
         <div className="flex justify-between items-center print:hidden">
           <div>
             <h1 className="text-2xl font-bold tracking-tight uppercase flex items-center gap-2">
-              <FileText className="h-6 w-6 text-primary" />
-              Diagnosis Report
+              <FileText className="h-6 w-6 text-primary" /> Diagnosis Report
             </h1>
             <p className="text-sm text-muted-foreground font-mono mt-1">
-              ID: {patient.id} | DATE: {new Date().toLocaleDateString()}
+              ID: {patient.Patient_id} | DATE: {new Date(report.report_date).toLocaleDateString()}
             </p>
           </div>
           <div className="flex gap-2">
+            {/* زر المشاركة الآن يفتح النافذة المنبثقة */}
             <Button variant="outline" onClick={handleShare}>
-              <Share2 className={`h-4 w-4 ${isRTL ? 'ml-2' : 'mr-2'}`} /> Share
+              <Share2 className="h-4 w-4 mr-2" /> Share
             </Button>
-            <Button variant="outline" onClick={handleDownload} disabled={isGenerating}>
-              <Download className={`h-4 w-4 ${isRTL ? 'ml-2' : 'mr-2'}`} />
-              {isGenerating ? t('processing') : 'PDF'}
-            </Button>
-            <Button onClick={handlePrint}>
-              <Printer className={`h-4 w-4 ${isRTL ? 'ml-2' : 'mr-2'}`} /> Print
+            <Button onClick={() => handlePrintAction()}>
+              <Printer className="h-4 w-4 mr-2" /> Save PDF / Print
             </Button>
           </div>
         </div>
 
-        {/* Report Content - Optimized for Single Page A4 */}
-        <div ref={reportRef} className="bg-white text-black p-0 print:m-0">
+        <div id="report-container" ref={reportRef} className="bg-white text-black p-0 print:m-0">
           <Card className="border-border shadow-sm rounded-none print:border-none print:shadow-none">
-
-            {/* 1. Header */}
-            <CardHeader className="border-b-2 border-black pb-4 pt-6 px-8 flex flex-row justify-between items-end bg-gray-50 print:bg-transparent">
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 bg-blue-900 text-white rounded flex items-center justify-center font-bold text-2xl print:bg-transparent print:text-black print:border-2 print:border-black">
-                  NS
-                </div>
-                <div>
-                  <CardTitle className="text-2xl font-bold uppercase tracking-wider text-blue-900 print:text-black">NeuroScan AI</CardTitle>
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-[0.2em] print:text-black">Advanced MS Diagnosis System</p>
-                </div>
+            <CardHeader className="border-b-2 border-black pb-4 pt-6 px-8 flex flex-row justify-between items-center bg-gray-50 print:bg-transparent">
+              <div className="text-left">
+                <h2 className="text-xl font-bold text-gray-900 print:text-black">Specialized Hospital</h2>
+                <p className="text-sm text-gray-500 print:text-gray-600">Sanaa City</p>
               </div>
-              <div className="text-right text-sm">
-                <p className="font-bold text-lg text-blue-900 print:text-black">Specialist City Hospital</p>
-                <p className="text-gray-600 print:text-black">Neurology Department</p>
-                <p className="text-gray-600 print:text-black">Sana'a, Yemen | +967 1 234 567</p>
+              <div className="text-right">
+                <h2 className="text-xl font-bold text-blue-600 print:text-black">MS-DIAG AI</h2>
+                <p className="text-xs text-gray-400 print:text-gray-500">Automated Diagnosis System</p>
               </div>
             </CardHeader>
 
             <CardContent className="px-8 py-6 space-y-6 print:space-y-4">
-
-              {/* 2. Patient & Exam Info - Compact Grid */}
-              <div className="grid grid-cols-2 gap-x-12 gap-y-4 text-sm border-b border-gray-200 padding-b-6 pb-6">
+              <div className="grid grid-cols-2 gap-x-12 gap-y-4 text-sm border-b border-gray-200 pb-6">
                 <div>
-                  <h3 className="text-xs font-bold uppercase text-gray-500 mb-3 flex items-center gap-2">
-                    <User className="h-3 w-3" /> Patient Information
-                  </h3>
+                  <h3 className="text-xs font-bold uppercase text-gray-500 mb-3 flex items-center gap-2"><User className="h-3 w-3" /> Patient Information</h3>
                   <div className="grid grid-cols-[80px_1fr] gap-y-1">
-                    <span className="text-gray-500">Name:</span>
-                    <span className="font-bold">{patient.First_name ? `${patient.First_name} ${patient.Last_name}` : patient.name}</span>
-
-                    <span className="text-gray-500">ID:</span>
-                    <span className="font-mono">{patient.Patient_id || patient.id}</span>
-
-                    <span className="text-gray-500">Age/Sex:</span>
-                    <span>{patient.Age || patient.age} Years / {patient.Gender || patient.gender}</span>
+                    <span className="text-gray-500">Name:</span><span className="font-bold">{patient.First_name} {patient.Last_name}</span>
+                    <span className="text-gray-500">ID:</span><span className="font-mono">{patient.Patient_id}</span>
+                    <span className="text-gray-500">Age/Sex:</span><span>{patient.Age} Years / {patient.Gender}</span>
                   </div>
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold uppercase text-gray-500 mb-3 flex items-center gap-2">
-                    <Calendar className="h-3 w-3" /> Examination Details
-                  </h3>
+                  <h3 className="text-xs font-bold uppercase text-gray-500 mb-3 flex items-center gap-2"><Calendar className="h-3 w-3" /> Examination Details</h3>
                   <div className="grid grid-cols-[80px_1fr] gap-y-1">
-                    <span className="text-gray-500">Date:</span>
-                    <span>{new Date().toLocaleDateString()}</span>
-
-                    <span className="text-gray-500">Modality:</span>
-                    <span>MRI (Sequence: T2-FLAIR)</span>
-
-                    <span className="text-gray-500">Physician:</span>
-                    <span>Dr. Sarah Ahmed</span>
+                    <span className="text-gray-500">Date:</span><span>{new Date(report.report_date).toLocaleDateString()}</span>
+                    <span className="text-gray-500">Modality:</span><span>MRI (Sequence: T2-FLAIR)</span>
+                    <span className="text-gray-500">Physician:</span><span>{report.doctor_name ? `Dr. ${report.doctor_name}` : "Dr. Sarah Ahmed"}</span>
                   </div>
                 </div>
               </div>
 
-              {/* 3. Analysis Results Table - Using REAL DATA from Backend */}
+              {/* ### هذا هو الجزء المهم الذي تم تصحيحه ### */}
               <div>
-                <h3 className="text-sm font-bold uppercase text-blue-900 mb-3 flex items-center gap-2 print:text-black">
-                  <Activity className="h-4 w-4" /> Quantitative Analysis Results
-                </h3>
+                <h3 className="text-sm font-bold uppercase text-blue-900 mb-3 flex items-center gap-2 print:text-black"><Activity className="h-4 w-4" /> Quantitative Analysis Results</h3>
                 <div className="border border-gray-300 rounded overflow-hidden">
                   <table className="w-full text-sm">
                     <thead className="bg-gray-100/50 text-gray-700 font-bold border-b border-gray-300 print:bg-gray-100">
@@ -175,58 +195,44 @@ export default function Reports() {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                       {reportSummary.length > 0 ? (
-                        // Display REAL data from backend (report_summary)
                         reportSummary.map((item: any, index: number) => (
                           <tr key={index}>
                             <td className="py-2 px-4 font-medium border-r border-gray-200">{item.parameter}</td>
-                            <td className={`py-2 px-4 border-r border-gray-200 ${item.parameter === 'Diagnosis Classification' ? 'font-bold text-red-600 print:text-black' : ''}`}>
-                              {item.result}
-                            </td>
+                            <td className={`py-2 px-4 border-r border-gray-200 ${item.parameter === 'Diagnosis Classification' ? 'font-bold text-red-600 print:text-black' : ''}`}>{item.result}</td>
                             <td className="py-2 px-4 text-gray-600">{item.interpretation}</td>
                           </tr>
                         ))
                       ) : (
-                        // Fallback if no report_summary (shouldn't happen with new backend)
+                        // الجزء الاحتياطي المصحح: يعرض البيانات الأساسية من `report`
                         <>
-                          <tr>
+                          <tr key="fallback-diagnosis">
                             <td className="py-2 px-4 font-medium border-r border-gray-200">Diagnosis Classification</td>
-                            <td className="py-2 px-4 font-bold text-red-600 border-r border-gray-200 print:text-black">
-                              {result.status || 'N/A'}
-                            </td>
+                            <td className="py-2 px-4 font-bold text-red-600 border-r border-gray-200 print:text-black">{report.diagnosis_result || 'N/A'}</td>
                             <td className="py-2 px-4 text-gray-600">Based on McDonald Criteria</td>
                           </tr>
-                          <tr>
+                          <tr key="fallback-confidence">
                             <td className="py-2 px-4 font-medium border-r border-gray-200">Match Confidence</td>
-                            <td className="py-2 px-4 border-r border-gray-200">
-                              {((result.confidence || 0) * 100).toFixed(1)}%
-                            </td>
+                            <td className="py-2 px-4 border-r border-gray-200">{((report.confidence || 0) * 100).toFixed(1)}%</td>
                             <td className="py-2 px-4 text-gray-600">Diagnostic threshold assessment</td>
+                          </tr>
+                          <tr key="fallback-lesion-count">
+                            <td className="py-2 px-4 font-medium border-r border-gray-200">Lesion Count</td>
+                            <td className="py-2 px-4 border-r border-gray-200">{report.lesion_count}</td>
+                            <td className="py-2 px-4 text-gray-600">Total number of detected lesions.</td>
                           </tr>
                         </>
                       )}
-
-                      {/* Lesion Locations Row - Using REAL DATA from Backend */}
                       {lesionLocations.length > 0 && (
                         <tr>
                           <td className="py-2 px-4 font-medium border-r border-gray-200 align-top">Lesion Locations</td>
                           <td className="py-2 px-4 border-r border-gray-200" colSpan={2}>
                             <table className="w-full text-xs border border-gray-200 mt-1">
                               <thead>
-                                <tr className="bg-gray-50">
-                                  <th className="p-1 border-r text-left">Lobe</th>
-                                  <th className="p-1 border-r text-left">Side</th>
-                                  <th className="p-1 border-r text-left">Region</th>
-                                  <th className="p-1 text-left">View</th>
-                                </tr>
+                                <tr className="bg-gray-50"><th className="p-1 border-r text-left">Lobe</th><th className="p-1 border-r text-left">Side</th><th className="p-1 border-r text-left">Region</th><th className="p-1 text-left">View</th></tr>
                               </thead>
                               <tbody>
                                 {lesionLocations.map((lesion: any, idx: number) => (
-                                  <tr key={idx} className="border-t border-gray-100">
-                                    <td className="p-1 border-r font-medium">{lesion.lobe}</td>
-                                    <td className="p-1 border-r">{lesion.side}</td>
-                                    <td className="p-1 border-r">{lesion.region}</td>
-                                    <td className="p-1">{lesion.view}</td>
-                                  </tr>
+                                  <tr key={idx} className="border-t border-gray-100"><td className="p-1 border-r font-medium">{lesion.lobe}</td><td className="p-1 border-r">{lesion.side}</td><td className="p-1 border-r">{lesion.region}</td><td className="p-1">{lesion.view}</td></tr>
                                 ))}
                               </tbody>
                             </table>
@@ -238,30 +244,35 @@ export default function Reports() {
                 </div>
               </div>
 
-              {/* 4. MRI Visual Evidence (3 Images) */}
+              {/* 4. MRI Visual Evidence (Real Images) */}
               <div>
                 <h3 className="text-sm font-bold uppercase text-blue-900 mb-3 flex items-center gap-2 print:text-black">
                   <Microscope className="h-4 w-4" /> Visual Evidence (Key Slices)
+                  <span className="text-red-500 font-normal text-xs ml-2">● Red markers = detected lesions</span>
                 </h3>
-                <div className="grid grid-cols-3 gap-4">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="space-y-1">
-                      <div className="aspect-[4/3] bg-black rounded border border-gray-300 overflow-hidden relative print:border-black">
-                        {/* Using the same image for demo, in real app would be different slices */}
-                        <img
-                          src={displayImage}
-                          alt={`Slice ${i}`}
-                          className={`w-full h-full object-cover opacity-90 ${i === 2 ? 'scale-125' : i === 3 ? 'scale-150' : ''}`}
-                        />
-                        {/* Mock overlay for lesions */}
-                        <div className={`absolute w-6 h-6 bg-red-500/30 border border-red-500/60 rounded-full blur-[1px] ${i === 1 ? 'top-10 left-10' : i === 2 ? 'top-1/2 left-1/2' : 'top-8 right-12'}`} />
-
-                        <div className="absolute bottom-0 left-0 w-full bg-black/60 text-white text-[10px] px-2 py-0.5">
-                          Slice #{10 + i} - {i === 1 ? 'Axial' : i === 2 ? 'Sagittal' : 'Coronal'}
+                <div className="flex flex-wrap justify-center gap-3">
+                  {(report.image_urls && report.image_urls.length > 0) ? (
+                    report.image_urls.map((url: string, idx: number) => (
+                      <div key={idx} className="relative">
+                        <div className="w-[120px] h-[120px] bg-black rounded border border-gray-300 overflow-hidden flex items-center justify-center print:border-black">
+                          <img
+                            src={url}
+                            alt={`Slice ${idx + 1}`}
+                            className="max-w-full max-h-full object-contain"
+                          />
+                        </div>
+                        <div className="absolute bottom-0 left-0 w-full bg-black/60 text-white text-[10px] px-2 py-0.5 text-center">
+                          Slice #{idx + 1}
                         </div>
                       </div>
+                    ))
+                  ) : (
+                    <div className="relative">
+                      <div className="w-[120px] h-[120px] bg-black rounded border border-gray-300 overflow-hidden flex items-center justify-center">
+                        <img src={displayImage} alt="MRI Scan" className="max-w-full max-h-full object-contain" />
+                      </div>
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
 
@@ -281,20 +292,23 @@ export default function Reports() {
               <div className="pt-8 mt-4">
                 <div className="grid grid-cols-2 items-end">
                   <div className="text-[10px] text-gray-400 print:text-black">
-                    <p>Electronically generated by NeuroScan AI System v2.0</p>
+                    <p>Electronically generated by MS-DIAG AI System v2.0</p>
                     <p>This report is an assistive diagnostics tool and not a final medical judgment.</p>
                   </div>
 
                   <div className="flex flex-col items-center justify-center text-center">
                     <div className="h-12 w-32 border-b-2 border-blue-900/20 mb-1 flex items-end justify-center print:border-black">
-                      <span className="font-script text-xl text-blue-800 rotate-[-5deg] print:text-black">Dr Sarah</span>
+                      <span className="font-script text-xl text-blue-800 print:text-black">
+                        Dr. {report.doctor_name ? report.doctor_name.split(' ')[0] : 'Sarah'}
+                      </span>
                     </div>
-                    <p className="font-bold text-sm text-blue-900 print:text-black">Dr. Sarah Ahmed</p>
+                    <p className="font-bold text-sm text-blue-900 print:text-black">
+                      {report.doctor_name ? `Dr. ${report.doctor_name}` : "Dr. Sarah Ahmed"}
+                    </p>
                     <p className="text-xs text-gray-500 uppercase tracking-wide print:text-black">Senior Neurologist</p>
                   </div>
                 </div>
               </div>
-
             </CardContent>
           </Card>
         </div>
@@ -302,5 +316,3 @@ export default function Reports() {
     </DashboardLayout>
   );
 }
-
-

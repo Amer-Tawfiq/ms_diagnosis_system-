@@ -48,7 +48,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Brain className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="font-bold text-lg leading-none">NeuroScan</h1>
+            <h1 className="font-bold text-lg leading-none">MS-DIAG AI</h1>
             <p className="text-xs text-muted-foreground mt-1">AI Diagnosis System</p>
           </div>
         </div>
@@ -128,7 +128,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <Brain className="h-6 w-6" />
               </div>
               <div>
-                <h1 className="font-bold text-lg leading-none">NeuroScan</h1>
+                <h1 className="font-bold text-lg leading-none">MS-DIAG AI</h1>
                 <p className="text-xs text-muted-foreground mt-1">AI Diagnosis System</p>
               </div>
             </div>

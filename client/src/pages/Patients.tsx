@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ interface NewPatientData {
 }
 
 export default function Patients() {
+  const [, setLocation] = useLocation();
   const { t } = useTranslation();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +83,33 @@ export default function Patients() {
   useEffect(() => {
     loadPatients();
   }, []);
+
+  // *** الإضافة الجديدة: Hook لمزامنة تاريخ الميلاد مع العمر ***
+  useEffect(() => {
+    // التحقق مما إذا كان هناك قيمة في حقل العمر
+    if (formData.Age && formData.Age.trim() !== "") {
+      const ageNum = parseInt(formData.Age);
+      
+      // التحقق من أن العمر هو رقم صالح وموجب
+      if (!isNaN(ageNum) && ageNum >= 0 && ageNum <= 150) {
+        const today = new Date();
+        // حساب سنة الميلاد بطرح العمر من السنة الحالية
+        const birthYear = today.getFullYear() - ageNum;
+        
+        // إنشاء تاريخ ميلاد جديد (بنفس اليوم والشهر الحاليين، ولكن بسنة الميلاد المحسوبة)
+        const birthDate = new Date(birthYear, today.getMonth(), today.getDate());
+        
+        // تحويل التاريخ إلى الصيغة المطلوبة (YYYY-MM-DD)
+        const birthDateString = birthDate.toISOString().split('T')[0];
+        
+        // تحديث حقل تاريخ الميلاد في الحالة
+        setFormData(prev => ({
+          ...prev,
+          Date_of_birth: birthDateString
+        }));
+      }
+    }
+  }, [formData.Age]); // هذا الـ Hook سيعمل فقط عند تغيير قيمة formData.Age
 
   const loadPatients = async () => {
     setLoading(true);
@@ -129,21 +158,18 @@ export default function Patients() {
   const validateForm = (): boolean => {
     const errors: FormErrors = {};
     
-    // التحقق من الاسم الأول
     if (!formData.First_name || formData.First_name.trim() === "") {
       errors.First_name = "First name is required";
     } else if (formData.First_name.trim().length < 2) {
       errors.First_name = "First name must be at least 2 characters";
     }
     
-    // التحقق من الاسم الأخير
     if (!formData.Last_name || formData.Last_name.trim() === "") {
       errors.Last_name = "Last name is required";
     } else if (formData.Last_name.trim().length < 2) {
       errors.Last_name = "Last name must be at least 2 characters";
     }
     
-    // التحقق من العمر
     const ageNumber = parseInt(formData.Age);
     if (formData.Age && formData.Age.trim() !== "") {
       if (isNaN(ageNumber)) {
@@ -155,7 +181,6 @@ export default function Patients() {
       }
     }
     
-    // التحقق من تاريخ الميلاد
     if (formData.Date_of_birth) {
       const birthDate = new Date(formData.Date_of_birth);
       const today = new Date();
@@ -164,15 +189,17 @@ export default function Patients() {
       }
     }
     
-    // التحقق من رقم الهاتف
     if (formData.phone && formData.phone.trim() !== "") {
-      const phoneRegex = /^[\+]?[0-9\s\-\(\)]{8,20}$/;
-      if (!phoneRegex.test(formData.phone.trim())) {
-        errors.phone = "Please enter a valid phone number (8-20 digits)";
-      }
-    }
+  // تنظيف رقم الهاتف من أي رموز غير رقمية
+  const cleanedPhone = formData.phone.replace(/\D/g, '');
+  
+  if (cleanedPhone.length !== 9) {
+    errors.phone = "Phone number must be exactly 9 digits";
+  } else if (!/^7[0-9]{8}$/.test(cleanedPhone)) {
+    errors.phone = "Phone number must start with 7 and contain 9 digits";
+  }
+}
     
-    // التحقق من البريد الإلكتروني
     if (formData.email && formData.email.trim() !== "") {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(formData.email.trim())) {
@@ -184,58 +211,69 @@ export default function Patients() {
     return Object.keys(errors).length === 0;
   };
 
-  // التحقق في الوقت الحقيقي عند تغيير الحقول
+  // *** تعديل: التحقق في الوقت الحقيقي عند تغيير الحقول ***
   const handleFieldChange = (field: keyof NewPatientData, value: string) => {
-    setFormData(prev => ({ 
-      ...prev, 
-      [field]: value 
-    }));
+    const newFormData = { ...formData, [field]: value };
+
+    // إذا قام المستخدم بتغيير تاريخ الميلاد يدويًا، قم بإفراغ حقل العمر لمنع التضارب
+    if (field === 'Date_of_birth') {
+      const dob = new Date(value);
+      const today = new Date();
+      if (dob <= today) {
+        let age = today.getFullYear() - dob.getFullYear();
+        const m = today.getMonth() - dob.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+            age--;
+        }
+        newFormData.Age = age.toString();
+      } else {
+        newFormData.Age = "";
+      }
+    }
+
+    setFormData(newFormData);
     
-    // مسح خطأ هذا الحقل عند التعديل
     if (formErrors[field as keyof FormErrors]) {
       setFormErrors(prev => ({ ...prev, [field]: undefined }));
     }
   };
 
   const handleSave = async () => {
-    // التحقق من صحة البيانات قبل الإرسال
     if (!validateForm()) {
       toast.error("Please fix the errors in the form before saving");
       return;
     }
     
     setIsSubmitting(true);
-try {
-  const patientData = {
-    First_name: formData.First_name.trim(),
-    Last_name: formData.Last_name.trim(),
-    Age: formData.Age ? parseInt(formData.Age) : null,
-    Date_of_birth: formData.Date_of_birth || null, // استخدام undefined بدلاً من null
-    Gender: formData.Gender,
-    phone: formData.phone.trim() || undefined, // استخدام undefined بدلاً من null
-    email: formData.email.trim() || undefined, // استخدام undefined بدلاً من null
-    diagnosis: "Pending" as const
-  };
-  
-  if (editingPatient) {
-    // Edit Mode - التحديث
-    await PatientService.update(editingPatient.Patient_id, patientData);
-    toast.success("Patient record updated successfully");
-  } else {
-    // Add Mode - الإضافة الجديدة
-    await PatientService.create(patientData);
-    toast.success("New patient added successfully");
-  }
-  
-  setIsDialogOpen(false);
-  setFormErrors({});
-  loadPatients(); // إعادة تحميل القائمة
-} catch (error) {
-  toast.error("Failed to save patient record");
-  console.error(error);
-} finally {
-  setIsSubmitting(false);
-}
+    try {
+      const patientData = {
+        First_name: formData.First_name.trim(),
+        Last_name: formData.Last_name.trim(),
+        Age: formData.Age ? parseInt(formData.Age) : null,
+        Date_of_birth: formData.Date_of_birth || null,
+        Gender: formData.Gender,
+        phone: formData.phone.trim() || undefined,
+        email: formData.email.trim() || undefined,
+        diagnosis: "Pending" as const
+      };
+      
+      if (editingPatient) {
+        await PatientService.update(editingPatient.Patient_id, patientData);
+        toast.success("Patient record updated successfully");
+      } else {
+        await PatientService.create(patientData);
+        toast.success("New patient added successfully");
+      }
+      
+      setIsDialogOpen(false);
+      setFormErrors({});
+      loadPatients();
+    } catch (error) {
+      toast.error("Failed to save patient record");
+      console.error(error);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDelete = async (id: number) => {
@@ -251,12 +289,10 @@ try {
     }
   };
 
-  // دالة حساب الاسم الكامل
   const getFullName = (patient: Patient) => {
     return `${patient.First_name} ${patient.Last_name}`;
   };
 
-  // دالة تحويل التاريخ إلى صيغة مقروءة
   const formatDate = (dateString?: string) => {
     if (!dateString) return "N/A";
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -270,6 +306,10 @@ try {
     getFullName(p).toLowerCase().includes(searchTerm.toLowerCase()) || 
     String(p.Patient_id).toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const handleRowClick = (patientId: number) => {
+  // استخدم المسار الذي سنعرفه في الخطوة التالية
+  setLocation(`/reports/${patientId}`); 
+};
 
   return (
     <DashboardLayout>
@@ -370,7 +410,7 @@ try {
                     value={formData.Age}
                     onChange={(e) => handleFieldChange('Age', e.target.value)}
                     className={formErrors.Age ? "border-red-500 focus-visible:ring-red-500" : ""}
-                    placeholder="Enter age (optional)"
+                    placeholder="Enter age (auto-calculates DOB)"
                   />
                   {formErrors.Age && (
                     <p className="text-sm text-red-600 flex items-center gap-1">
@@ -485,7 +525,6 @@ try {
               </Button>
             </DialogFooter>
             
-            {/* تذكير بالحقول المطلوبة */}
             <div className="text-xs text-muted-foreground border-t pt-3">
               <p className="flex items-center gap-1">
                 <span className="text-red-500">*</span> Required fields
@@ -497,7 +536,6 @@ try {
           </DialogContent>
         </Dialog>
 
-        {/* البحث */}
         <div className="flex items-center gap-4 bg-card p-4 rounded-sm border border-border shadow-sm">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -510,7 +548,6 @@ try {
           </div>
         </div>
 
-        {/* جدول المرضى */}
         <div className="rounded-sm border border-border bg-card shadow-sm overflow-hidden">
           <Table>
             <TableHeader className="bg-muted/50">
@@ -543,7 +580,7 @@ try {
                 </TableRow>
               ) : (
                 filteredPatients.map((patient) => (
-                  <TableRow key={patient.Patient_id}>
+                  <TableRow key={patient.Patient_id} onClick={() => handleRowClick(patient.Patient_id)} className="cursor-pointer hover:bg-muted/50 transition-colors">
                     <TableCell className="font-mono font-medium">
                       {patient.Patient_id}
                     </TableCell>

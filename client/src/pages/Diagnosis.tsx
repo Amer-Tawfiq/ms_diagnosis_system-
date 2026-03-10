@@ -10,7 +10,7 @@ import { Upload, FileImage, Play, CheckCircle2, User, ArrowRight, ArrowLeft, Loa
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
-import { PatientService, Patient } from "@/services/api";
+import { PatientService, Patient, DoctorService, Doctor } from "@/services/api";
 
 export default function Diagnosis() {
   const { t } = useTranslation();
@@ -18,24 +18,42 @@ export default function Diagnosis() {
   const [step, setStep] = useState(1);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedPatientId, setSelectedPatientId] = useState("");
+
+  // ### إضافة حالة الأطباء ###
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [selectedDoctorId, setSelectedDoctorId] = useState("");
+
   const [files, setFiles] = useState<File[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
 
-  // Load patients for selection
+  // Load patients AND doctors for selection
   useEffect(() => {
-    const loadPatients = async () => {
+    const fetchData = async () => {
       try {
-        const data = await PatientService.getAll();
-        setPatients(data);
+        const patientsData = await PatientService.getAll();
+        setPatients(patientsData);
+
+        // جلب قائمة الأطباء
+        const doctorsData = await DoctorService.getAll();
+        setDoctors(doctorsData);
+
+        // Auto-select logged-in doctor
+        const storedUser = localStorage.getItem('user');
+        if (storedUser) {
+          const user = JSON.parse(storedUser);
+          if (user.role === 'Doctor') {
+            setSelectedDoctorId(user.id.toString());
+          }
+        }
       } catch (error) {
-        toast.error("Failed to load patients list");
       }
     };
-    loadPatients();
+    fetchData();
   }, []);
 
   const selectedPatient = patients.find(p => p.Patient_id.toString() === selectedPatientId);
+  const selectedDoctor = doctors.find(d => d.id.toString() === selectedDoctorId);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
@@ -44,8 +62,8 @@ export default function Diagnosis() {
   };
 
   const startAnalysis = async () => {
-    if (!selectedPatientId || files.length === 0) {
-      toast.error("Please select a patient and upload MRI scans first.");
+    if (!selectedPatientId || !selectedDoctorId || files.length === 0) {
+      toast.error("Please select a patient, a doctor, and upload MRI scans first.");
       return;
     }
 
@@ -61,8 +79,12 @@ export default function Diagnosis() {
         });
       }, 500);
 
-      // ✅ استخدام دالة التشخيص الحقيقية فقط
-      const result = await PatientService.diagnoseMRI(selectedPatientId.toString(), files[0]);
+      // ✅ استخدام دالة التشخيص الحقيقية مع تمرير الطبيب
+      const result = await PatientService.diagnoseMRI(
+        selectedPatientId.toString(),
+        files[0],
+        selectedDoctorId // تمرير معرف الطبيب (اختياري)
+      );
 
       clearInterval(progressInterval);
       setProgress(100);
@@ -113,7 +135,7 @@ export default function Diagnosis() {
         <div className="flex justify-center items-center gap-4">
           <div className={`flex items-center gap-2 ${step >= 1 ? 'text-primary' : 'text-muted-foreground'}`}>
             <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 ${step >= 1 ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground'}`}>1</div>
-            <span className="font-medium">Select Patient</span>
+            <span className="font-medium">Selection</span>
           </div>
           <div className="w-12 h-px bg-border" />
           <div className={`flex items-center gap-2 ${step >= 2 ? 'text-primary' : 'text-muted-foreground'}`}>
@@ -127,45 +149,76 @@ export default function Diagnosis() {
           </div>
         </div>
 
-        {/* Step 1: Select Patient */}
+        {/* Step 1: Select Patient AND Doctor */}
         {step === 1 && (
           <Card className="border-border shadow-md">
             <CardHeader>
-              <CardTitle>Step 1: Patient Selection</CardTitle>
-              <CardDescription>Choose the patient record to associate with this diagnosis.</CardDescription>
+              <CardTitle>Step 1: Clinical Details</CardTitle>
+              <CardDescription>Select the patient and the attending physician.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label>Patient Name / ID</Label>
-                <Select onValueChange={setSelectedPatientId} value={selectedPatientId}>
-                  <SelectTrigger className="h-12">
-                    <SelectValue placeholder="Select a patient..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {patients.map(p => (
-                      <SelectItem key={p.Patient_id} value={p.Patient_id.toString()}>
-                        {p.First_name} {p.Last_name} (ID: {p.Patient_id})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            <CardContent className="space-y-6">
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Patient Selection */}
+                <div className="space-y-2">
+                  <Label>Patient Name / ID</Label>
+                  <Select onValueChange={setSelectedPatientId} value={selectedPatientId}>
+                    <SelectTrigger className="h-12">
+                      <SelectValue placeholder="Select a patient..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {patients.map(p => (
+                        <SelectItem key={p.Patient_id} value={p.Patient_id.toString()}>
+                          {p.First_name} {p.Last_name} (ID: {p.Patient_id})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {/* Doctor Selection - New Field */}
+                <div className="space-y-2">
+                  <Label>Attending Physician (Doctor)</Label>
+                  <Select onValueChange={setSelectedDoctorId} value={selectedDoctorId}>
+                    <SelectTrigger className="h-12">
+                      <SelectValue placeholder="Select a doctor..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {doctors.map(d => (
+                        <SelectItem key={d.id} value={d.id.toString()}>
+                          Dr. {d.full_name || d.username}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
+
               {selectedPatient && (
                 <div className="bg-muted/50 p-4 rounded-lg flex items-center gap-4 border border-border">
                   <div className="bg-primary/10 p-3 rounded-full">
                     <User className="h-6 w-6 text-primary" />
                   </div>
                   <div>
-                    <p className="font-bold">Selected: {selectedPatient.First_name} {selectedPatient.Last_name}</p>
+                    <p className="font-bold">Patient: {selectedPatient.First_name} {selectedPatient.Last_name}</p>
                     <p className="text-sm text-muted-foreground">
                       Age: {selectedPatient.Age} | Gender: {selectedPatient.Gender}
                     </p>
+                    {selectedDoctor && (
+                      <p className="text-sm text-blue-600 mt-1 font-medium">
+                        Doctor: Dr. {selectedDoctor.full_name || selectedDoctor.username}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
             </CardContent>
             <CardFooter className="flex justify-end">
-              <Button onClick={() => setStep(2)} disabled={!selectedPatientId} className="gap-2">
+              <Button
+                onClick={() => setStep(2)}
+                disabled={!selectedPatientId || !selectedDoctorId}
+                className="gap-2"
+              >
                 Next Step <ArrowRight className="h-4 w-4" />
               </Button>
             </CardFooter>
@@ -184,16 +237,16 @@ export default function Diagnosis() {
                 <Input
                   type="file"
                   multiple
-                  accept=".dcm,.nii,.nii.gz,.jpg,.png"
+                  accept=".dcm,.nii,.nii.gz,.jpg,.jpeg,.png"
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   onChange={handleFileChange}
                 />
-                <div className="flex flex-col items-center gap-2">
-                  <div className="bg-primary/10 p-4 rounded-full mb-2">
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center">
+                  <div className="bg-primary/10 p-4 rounded-full mb-3">
                     <Upload className="h-8 w-8 text-primary" />
                   </div>
                   <p className="font-medium text-lg">Click to upload or drag and drop</p>
-                  <p className="text-sm text-muted-foreground">Supported formats: DICOM, NIfTI (Max 50MB)</p>
+                  <p className="text-sm text-muted-foreground">Supported formats: DICOM, NIfTI, PNG, JPG, JPEG (Max 50MB)</p>
                 </div>
               </div>
 

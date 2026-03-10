@@ -7,7 +7,6 @@ import {
   Activity, 
   Plus, 
   Upload,
-  Clock,
   ArrowRight,
   Loader2,
   PieChart as PieChartIcon
@@ -23,7 +22,7 @@ import {
 } from "recharts";
 import { Link } from "wouter";
 import { useEffect, useState } from "react";
-import { PatientService, Patient } from "@/services/api";
+import { PatientService, Patient } from "@/services/api"; // تأكد من أن واجهة Patient هنا صحيحة
 import { toast } from "sonner";
 
 export default function Dashboard() {
@@ -35,7 +34,8 @@ export default function Dashboard() {
     definitive: 0,
     probable: 0,
     possible: 0,
-    negative: 0
+    negative: 0,
+    pending: 0, // إضافة الحالات المعلقة
   });
 
   useEffect(() => {
@@ -44,15 +44,18 @@ export default function Dashboard() {
         const data = await PatientService.getAll();
         setPatients(data);
         
-        // Calculate stats
+        // *** الخطوة 1: تعديل منطق حساب الإحصائيات ليكون أكثر مرونة ***
         const newStats = {
           total: data.length,
-          definitive: data.filter(p => p.diagnosis === 'Definitive').length,
-          probable: data.filter(p => p.diagnosis === 'Probable').length,
-          possible: data.filter(p => p.diagnosis === 'Possible').length,
-          negative: data.filter(p => p.diagnosis === 'Negative').length
+          // استخدام includes للبحث عن الكلمة الأساسية في التشخيص
+          definitive: data.filter(p => p.diagnosis?.includes('Definitive')).length,
+          probable: data.filter(p => p.diagnosis?.includes('Probable')).length,
+          possible: data.filter(p => p.diagnosis?.includes('Possible')).length,
+          negative: data.filter(p => p.diagnosis?.includes('Negative')).length,
+          pending: data.filter(p => !p.diagnosis || p.diagnosis === 'Pending').length,
         };
         setStats(newStats);
+
       } catch (error) {
         console.error("Failed to load dashboard data", error);
         toast.error("Failed to load dashboard data");
@@ -63,15 +66,21 @@ export default function Dashboard() {
     loadData();
   }, []);
 
-  // إعداد بيانات المخطط الدائري
+  // إعداد بيانات المخطط الدائري (مع إضافة الحالات المعلقة)
   const chartData = [
-    { name: 'Definitive MS', value: stats.definitive, color: '#dc2626' },
-    { name: 'Probable MS', value: stats.probable, color: '#f97316' },
-    { name: 'Possible MS', value: stats.possible, color: '#22c55e' },
-    { name: 'Negative Cases', value: stats.negative, color: '#3b82f6' },
-  ];
+    { name: 'Definitive', value: stats.definitive, color: '#ef4444' }, // red-500
+    { name: 'Probable', value: stats.probable, color: '#f97316' },   // orange-500
+    { name: 'Possible', value: stats.possible, color: '#eab308' },   // yellow-500
+    { name: 'Negative', value: stats.negative, color: '#22c55e' },   // green-500
+    { name: 'Pending', value: stats.pending, color: '#64748b' },      // slate-500
+  ].filter(item => item.value > 0); // عرض الفئات التي لها قيمة فقط
 
-  const totalCases = stats.total;
+  const totalCasesForChart = stats.total;
+
+  // *** الخطوة 2: دالة لتجميع الاسم الكامل ***
+  const getFullName = (patient: Patient) => {
+    return `${patient.First_name || ''} ${patient.Last_name || ''}`.trim();
+  };
 
   return (
     <DashboardLayout>
@@ -94,7 +103,6 @@ export default function Dashboard() {
 
         {/* Quick Stats & Actions Row */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 shrink-0">
-          {/* Stat 1: Total Patients */}
           <Card className="border border-border shadow-sm rounded-sm">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
@@ -112,7 +120,6 @@ export default function Dashboard() {
             </CardContent>
           </Card>
 
-          {/* Stat 2: Definitive Cases */}
           <Card className="border border-border shadow-sm rounded-sm">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
@@ -121,7 +128,7 @@ export default function Dashboard() {
                   {loading ? <Loader2 className="h-6 w-6 animate-spin" /> : stats.definitive}
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-1">
-                  {loading ? '' : `${((stats.definitive / totalCases) * 100 || 0).toFixed(1)}% of total`}
+                  {loading ? '' : `${((stats.definitive / stats.total) * 100 || 0).toFixed(1)}% of total`}
                 </p>
               </div>
               <div className="p-3 rounded-full bg-red-100 dark:bg-red-900/20 text-red-600">
@@ -130,7 +137,6 @@ export default function Dashboard() {
             </CardContent>
           </Card>
 
-          {/* Action 1: Add Patient */}
           <Link href="/patients" className="col-span-1">
             <Button variant="outline" className="w-full h-full min-h-[80px] flex flex-col gap-2 border-dashed border-2 hover:border-primary hover:bg-primary/5 transition-all">
               <Plus className="h-6 w-6 text-primary" />
@@ -138,7 +144,6 @@ export default function Dashboard() {
             </Button>
           </Link>
 
-          {/* Action 2: Start Diagnosis */}
           <Link href="/diagnosis" className="col-span-1">
             <Button className="w-full h-full min-h-[80px] flex flex-col gap-2 bg-primary hover:bg-primary/90 transition-all shadow-md">
               <Upload className="h-6 w-6" />
@@ -149,7 +154,6 @@ export default function Dashboard() {
 
         {/* Main Content Area */}
         <div className="grid gap-4 md:grid-cols-3 flex-1 min-h-0">
-          {/* Pie Chart */}
           <Card className="col-span-2 border border-border shadow-sm rounded-sm flex flex-col">
             <CardHeader className="border-b border-border py-3 px-4 bg-muted/20 shrink-0">
               <CardTitle className="text-sm font-bold uppercase tracking-wider flex items-center gap-2">
@@ -159,94 +163,28 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent className="p-4 flex-1 min-h-0">
               {loading ? (
-                <div className="flex items-center justify-center h-full">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                </div>
-              ) : totalCases === 0 ? (
+                <div className="flex items-center justify-center h-full"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+              ) : stats.total === 0 ? (
                 <div className="flex items-center justify-center h-full flex-col gap-4">
                   <div className="h-64 w-64 rounded-full border-4 border-dashed border-muted flex items-center justify-center">
-                    <p className="text-muted-foreground text-center p-8">No patient data available<br/>Add patients to see distribution</p>
+                    <p className="text-muted-foreground text-center p-8">No patient data available  
+Add patients to see distribution</p>
                   </div>
                 </div>
               ) : (
-                <div className="h-full flex flex-col">
-                  <div className="flex-1 min-h-0">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={chartData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius="40%"
-                          outerRadius="70%"
-                          paddingAngle={2}
-                          dataKey="value"
-                          labelLine={false}
-                          stroke="none"
-                        >
-                          {chartData.map((entry, index) => (
-                            <Cell 
-                              key={`cell-${index}`} 
-                              fill={entry.color}
-                            />
-                          ))}
-                          <Label
-                            value={totalCases.toString()}
-                            position="center"
-                            className="font-bold text-3xl"
-                            fill="hsl(var(--foreground))"
-                            style={{ fontSize: '32px', fontWeight: 'bold' }}
-                          />
-                        </Pie>
-                        <Tooltip 
-                          formatter={(value, name, props) => {
-                            const percentage = totalCases > 0 
-                              ? ((Number(value) / totalCases) * 100).toFixed(1) 
-                              : '0.0';
-                            return [`${value} cases (${percentage}%)`, name];
-                          }}
-                          contentStyle={{ 
-                            backgroundColor: 'hsl(var(--card))',
-                            color: 'hsl(var(--card-foreground))',
-                            border: '1px solid hsl(var(--border))',
-                            borderRadius: '6px',
-                          }}
-                        />
-                        <Legend 
-                          layout="vertical"
-                          verticalAlign="middle"
-                          align="right"
-                          wrapperStyle={{
-                            fontSize: '12px',
-                            paddingLeft: '20px'
-                          }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  
-                  {/* Statistics summary */}
-                  <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3 border-t border-border pt-4">
-                    {chartData.map((item, index) => {
-                      const percentage = totalCases > 0 
-                        ? ((item.value / totalCases) * 100).toFixed(1) 
-                        : '0.0';
-                      return (
-                        <div key={index} className="flex flex-col items-center p-2 bg-muted/20 rounded-sm">
-                          <div className="flex items-center gap-2 mb-1">
-                            <div 
-                              className="h-3 w-3 rounded-full" 
-                              style={{ backgroundColor: item.color }}
-                            />
-                            <span className="text-xs font-medium truncate">{item.name}</span>
-                          </div>
-                          <div className="text-lg font-bold font-mono">{item.value}</div>
-                          <div className="text-xs text-muted-foreground">{percentage}%</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={chartData} cx="50%" cy="50%" innerRadius="50%" outerRadius="80%" paddingAngle={2} dataKey="value" labelLine={false} stroke="none">
+                      {chartData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
+                      <Label value={totalCasesForChart.toString()} position="center" className="font-bold text-3xl" fill="hsl(var(--foreground))" style={{ fontSize: '32px', fontWeight: 'bold' }} />
+                    </Pie>
+                    <Tooltip formatter={(value, name) => {
+                      const percentage = totalCasesForChart > 0 ? ((Number(value) / totalCasesForChart) * 100).toFixed(1) : '0.0';
+                      return [`${value} cases (${percentage}%)`, name];
+                    }} contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }} />
+                    <Legend layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: '14px', paddingLeft: '20px' }} />
+                  </PieChart>
+                </ResponsiveContainer>
               )}
             </CardContent>
           </Card>
@@ -264,27 +202,30 @@ export default function Dashboard() {
                 {loading ? (
                   <div className="p-4 text-center text-muted-foreground">Loading...</div>
                 ) : patients.length === 0 ? (
-                  <div className="p-4 text-center text-muted-foreground">No recent activity</div>
+                  <div className="p-4 text-center text-muted-foreground">No recent patients</div>
                 ) : (
-                  patients.slice(0, 6).map((patient, i) => (
-                    <div key={i} className="p-3 hover:bg-muted/10 transition-colors flex items-start gap-3">
-                      <div className={`mt-1 h-3 w-3 rounded-full ${
-                        patient.diagnosis === 'Definitive' ? 'bg-red-500' :
-                        patient.diagnosis === 'Probable' ? 'bg-orange-500' :
-                        patient.diagnosis === 'Possible' ? 'bg-yellow-500' :
-                        'bg-blue-500'
+                  // *** الخطوة 2: تعديل عرض قائمة المرضى الجدد ***
+                  patients.slice(-5).reverse().map((patient) => (
+                    <div key={patient.Patient_id} className="p-3 hover:bg-muted/10 transition-colors flex items-start gap-3">
+                      <div className={`mt-1 h-3 w-3 rounded-full shrink-0 ${
+                        patient.diagnosis?.includes('Definitive') ? 'bg-red-500' :
+                        patient.diagnosis?.includes('Probable') ? 'bg-orange-500' :
+                        patient.diagnosis?.includes('Possible') ? 'bg-yellow-500' :
+                        patient.diagnosis?.includes('Negative') ? 'bg-green-500' :
+                        'bg-slate-500'
                       }`} />
                       <div className="flex-1">
-                        <p className="text-sm font-medium">{patient.name}</p>
-                        <p className="text-xs text-muted-foreground">ID: {patient.id}</p>
+                        <p className="text-sm font-medium">{getFullName(patient)}</p>
+                        <p className="text-xs text-muted-foreground">ID: {patient.Patient_id}</p>
                       </div>
-                      <div className={`text-xs font-bold ${
-                        patient.diagnosis === 'Definitive' ? 'text-red-600' :
-                        patient.diagnosis === 'Probable' ? 'text-orange-600' :
-                        patient.diagnosis === 'Possible' ? 'text-yellow-600' :
-                        'text-blue-600'
+                      <div className={`text-xs font-bold text-right ${
+                        patient.diagnosis?.includes('Definitive') ? 'text-red-600' :
+                        patient.diagnosis?.includes('Probable') ? 'text-orange-600' :
+                        patient.diagnosis?.includes('Possible') ? 'text-yellow-600' :
+                        patient.diagnosis?.includes('Negative') ? 'text-green-600' :
+                        'text-slate-600'
                       }`}>
-                        {patient.diagnosis}
+                        {patient.diagnosis || 'Pending'}
                       </div>
                     </div>
                   ))

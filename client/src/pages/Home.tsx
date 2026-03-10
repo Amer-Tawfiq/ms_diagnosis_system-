@@ -12,7 +12,7 @@ export default function Home() {
           <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-primary-foreground">
             <Brain className="w-6 h-6" />
           </div>
-          <span className="text-2xl font-bold tracking-tight">NeuroScan</span>
+          <span className="text-2xl font-bold tracking-tight">MS-DIAG AI</span>
         </div>
         <div className="hidden md:flex items-center gap-8">
           <a href="#features" className="text-sm font-medium hover:text-primary transition-colors">Features</a>
@@ -127,10 +127,10 @@ export default function Home() {
             <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center text-primary-foreground">
               <Brain className="w-5 h-5" />
             </div>
-            <span className="text-xl font-bold">NeuroScan</span>
+            <span className="text-xl font-bold">MS-DIAG AI</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            © 2026 NeuroScan AI. All rights reserved.
+            © 2026 MS-DIAG AI AI. All rights reserved.
           </p>
         </div>
       </footer>

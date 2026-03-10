@@ -198,3 +198,22 @@
 [dir="rtl"] {
   text-align: right;
 }
+@media print {
+  :root {
+    /* إجبار الألوان على HEX أثناء الطباعة لضمان ظهورها */
+    --primary: #003366 !important;
+    --foreground: #000000 !important;
+    --background: #ffffff !important;
+    --border: #cccccc !important;
+  }
+
+  body {
+    background: white !important;
+    color: black !important;
+  }
+
+  /* إخفاء العناصر غير الضرورية */
+  .print-hidden, button, nav, aside {
+    display: none !important;
+  }
+}

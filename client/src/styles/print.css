@@ -1,0 +1,30 @@
+@media print {
+  /* إخفاء كل شيء ما عدا الجزء المراد طباعته */
+  body * {
+    visibility: hidden;
+  }
+  #report-container, #report-container * {
+    visibility: visible;
+  }
+  #report-container {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  /* إزالة هوامش المتصفح الافتراضية */
+  @page {
+    margin: 0;
+  }
+}
+
+/* حل مشكلة الألوان (oklch) لـ html2pdf */
+.pdf-export-mode {
+  background-color: white !important;
+  color: black !important;
+}
+.pdf-export-mode * {
+  /* تحويل الألوان إلى RGB بدلاً من oklch يدوياً للأجزاء الهامة */
+  border-color: #d1d5db !important; /* gray-300 */
+  background-color: white !important;
+}

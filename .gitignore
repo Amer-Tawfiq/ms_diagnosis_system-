@@ -108,3 +108,14 @@ temp/
 *.db
 *.sqlite
 *.sqlite3
+
+
+# Python virtual environment
+venv/
+.env/
+__pycache__/
+*.pyc
+
+
+node_modules/
+**/node_modules

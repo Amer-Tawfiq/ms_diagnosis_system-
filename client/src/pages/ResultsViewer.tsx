@@ -2,23 +2,50 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download, Share2, Printer, Activity, Brain, FileText, CheckCircle2, AlertCircle, TrendingUp, Layers } from "lucide-react";
+import {
+  Download,
+  Share2,
+  Printer,
+  Activity,
+  Brain,
+  FileText,
+  CheckCircle2,
+  Save,
+  Loader2,
+  TrendingUp,
+  Layers
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Link } from "wouter";
-import { useState } from "react";
+import { useReactToPrint } from "react-to-print";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { generatePDFReport } from "@/lib/pdfGenerator";
+import { Patient, PatientService } from "@/services/api";
 
+// تعريف نوع التشخيص ليكون متوافقًا مع الواجهة Patient
+type DiagnosisStatus = "Definitive" | "Probable" | "Possible" | "Negative" | "Pending";
+
+/**
+ * يترجم نسبة الثقة إلى تصنيف نصي للحالة.
+ * @param {number} confidence - نسبة الثقة من 0 إلى 1.
+ * @returns {DiagnosisStatus} - التصنيف النصي المطابق للنوع المحدد.
+ */
+function getDiagnosisFromConfidence(confidence: number): DiagnosisStatus {
+  if (confidence >= 0.95) return "Definitive";
+  if (confidence >= 0.80) return "Probable";
+  if (confidence >= 0.50) return "Possible";
+  return "Negative";
+}
 export default function ResultsViewer() {
   const { t } = useTranslation();
-
-  // Load Data from localStorage
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false); // حالة لزر التحميل
+  const contentRef = useRef<HTMLDivElement>(null);
   const savedData = JSON.parse(localStorage.getItem('lastDiagnosisResult') || '{}');
   const result = savedData.result;
-  const patient = savedData.patient;
+  const patient: Patient = savedData.patient;
 
-  // Guard Clause: Check for valid data
   if (!result || !result.status || !patient) {
     return (
       <DashboardLayout>
@@ -26,7 +53,7 @@ export default function ResultsViewer() {
           <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center">
             <Activity className="h-8 w-8 text-gray-400" />
           </div>
-          <h2 className="text-xl font-semibold text-gray-900">No Analysis Results Available</h2>
+          <h2 className="text-xl font-semibold">No Analysis Results Available</h2>
           <p className="text-gray-500 max-w-md">
             Please perform a new MRI diagnosis analysis to view results.
           </p>
@@ -38,38 +65,65 @@ export default function ResultsViewer() {
     );
   }
 
-  // Extract real data from backend
-  const reportSummary = result.report_summary || [];
-  const lesionLocations = result.lesion_locations || [];
-  const imageUrls = result.image_urls || [];
-  const displayImage = imageUrls[0] || result.image_url || savedData.image;
+  const confidenceValue: number = result.confidence || 0;
+  const confidencePercent = (confidenceValue * 100).toFixed(1);
+  const lesionCount: number = result.lesion_count !== undefined ? result.lesion_count : 0;
+  const lesionVolume: number = result.lesion_volume !== undefined ? result.lesion_volume : 0;
+  const mcdonaldMet: boolean = result.mcdonald_met || false;
+  const reportSummary: any[] = result.report_summary || [];
+  const lesionLocations: any[] = result.lesion_locations || [];
+  const imageUrls: string[] = result.image_urls || [];
 
-  const confidence = result.confidence ? (result.confidence * 100).toFixed(1) : "0";
-  const lesionCount = result.lesion_count !== undefined ? result.lesion_count : 0;
-  const lesionVolume = result.lesion_volume !== undefined ? result.lesion_volume : 0;
-  const mcdonaldMet = result.mcdonald_met || false;
+  const calculatedDiagnosis = result.status || getDiagnosisFromConfidence(confidenceValue);
 
-  const handleSaveReport = async () => {
-    const loadingToast = toast.loading("Generating PDF report...");
-    const success = await generatePDFReport("results-content", {
-      patientName: patient.name || `${patient.First_name} ${patient.Last_name}`,
-      patientId: patient.id || patient.Patient_id,
-      diagnosis: result.status,
-      confidence: result.confidence,
-      lesionCount: lesionCount,
-      lesionVolume: lesionVolume,
-      date: new Date().toLocaleDateString(),
-      doctorName: "Dr. Sarah Ahmed"
-    });
-    toast.dismiss(loadingToast);
-    if (success) toast.success("Report downloaded successfully");
-    else toast.error("Failed to generate report");
+  // --- إصلاح دالة الحفظ ---
+  const handleSaveToRecord = async () => {
+    if (!patient || !patient.Patient_id) {
+      toast.error("Patient ID is missing. Cannot save.");
+      return;
+    }
+
+    setIsSaving(true);
+    const loadingToast = toast.loading("Saving diagnosis to patient record...");
+
+    try {
+      const patientId = patient.Patient_id;
+
+      // تحديث سجل المريض بالتشخيص الجديد
+      const dataToUpdate: Partial<Patient> = {
+        ...patient, // نرسل بيانات المريض الحالية
+        diagnosis: calculatedDiagnosis, // ونقوم بتحديث التشخيص فقط
+      };
+
+      await PatientService.update(patientId, dataToUpdate);
+
+      toast.dismiss(loadingToast);
+      toast.success("Diagnosis saved successfully!", {
+        description: `Patient record updated with status: ${calculatedDiagnosis}`,
+      });
+
+    } catch (error) {
+      console.error("Failed to save diagnosis:", error);
+      toast.dismiss(loadingToast);
+      toast.error("Failed to save diagnosis to patient record.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  // Determine status color
-  const getStatusColor = (status: string) => {
-    if (status === "Definitive") return "destructive";
-    if (status === "Probable") return "default";
+  const handlePrint = useReactToPrint({
+    contentRef,
+    documentTitle: `MS-DIAG_Result_${patient?.First_name}_${patient?.Patient_id}`,
+    onAfterPrint: () => toast.success("Report generated successfully"),
+    onPrintError: () => toast.error("Failed to open print window"),
+  });
+  // --- إصلاح دالة التحميل ---
+  const handleDownloadReport = () => { handlePrint(); };
+
+
+  const getStatusColor = (diagnosis: DiagnosisStatus) => {
+    if (diagnosis === "Definitive") return "destructive";
+    if (diagnosis === "Probable") return "default";
     return "secondary";
   };
 
@@ -78,42 +132,59 @@ export default function ResultsViewer() {
       <div className="space-y-6 pb-8">
         {/* Header Section */}
         <div className="flex items-center justify-between bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 p-6 rounded-lg border border-border shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="bg-primary p-3 rounded-full">
-              <Brain className="h-8 w-8 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">Analysis Results</h1>
-              <p className="text-sm text-muted-foreground">
-                Patient: {patient.First_name ? `${patient.First_name} ${patient.Last_name}` : patient.name} •
-                ID: {patient.Patient_id || patient.id} •
-                Date: {new Date().toLocaleDateString()}
-              </p>
-            </div>
+          <div>
+            <h1 className="text-2xl font-bold">Analysis Results</h1>
+            <p className="text-sm text-muted-foreground">
+              Patient: {patient.First_name} {patient.Last_name} •
+              ID: {patient.Patient_id} •
+              Date: {new Date().toLocaleDateString()}
+            </p>
           </div>
 
           <div className="flex items-center gap-3">
-            <Badge variant={getStatusColor(result.status)} className="text-lg px-4 py-2">
-              {result.status}
+            <Badge variant={getStatusColor(calculatedDiagnosis)} className="text-lg px-4 py-2">
+              {calculatedDiagnosis}
             </Badge>
+            <Link href={`/reports/${patient.Patient_id}`}>
+              <Button size="sm" className="gap-2">
+                <FileText className="h-4 w-4" /> View full Report
+              </Button>
+            </Link>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => window.print()}>
-                <Printer className="h-4 w-4 mr-2" /> Print
+              {/* <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={handleSaveToRecord} 
+                disabled={isSaving || isDownloading} // تعطيل الزر أثناء أي عملية
+              >
+                {isSaving ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4 mr-2" />
+                )}
+                Print
               </Button>
-              <Button variant="outline" size="sm">
-                <Share2 className="h-4 w-4 mr-2" /> Share
-              </Button>
-              <Button size="sm" onClick={handleSaveReport}>
-                <Download className="h-4 w-4 mr-2" /> Download
-              </Button>
+              <Button 
+                size="sm" 
+                onClick={handleDownloadReport}
+                className="bg-primary text-white"
+                disabled={isDownloading || isSaving} // تعطيل الزر أثناء أي عملية
+              >
+                {isDownloading ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                    <Download className="h-4 w-4 mr-2" />
+                )}
+                Download
+              </Button> */}
             </div>
           </div>
         </div>
 
+        {/* باقي الكود يبقى كما هو */}
         <div id="results-content" className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column: Summary Cards */}
+          {/* Left Column */}
           <div className="lg:col-span-1 space-y-6">
-            {/* Diagnosis Status Card */}
             <Card className="border-2 border-primary/20 shadow-lg">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -123,23 +194,21 @@ export default function ResultsViewer() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="text-center py-4">
-                  <div className="text-4xl font-bold text-primary mb-2">{result.status}</div>
+                  <div className="text-4xl font-bold text-primary mb-2">{calculatedDiagnosis}</div>
                   <div className="text-sm text-muted-foreground">Multiple Sclerosis</div>
                 </div>
-
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Confidence</span>
-                    <span className="font-bold">{confidence}%</span>
+                    <span className="font-bold">{confidencePercent}%</span>
                   </div>
                   <div className="h-3 bg-muted rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-500"
-                      style={{ width: `${confidence}%` }}
+                      style={{ width: `${confidencePercent}%` }}
                     />
                   </div>
                 </div>
-
                 {mcdonaldMet && (
                   <div className="flex items-center gap-2 text-sm bg-green-50 dark:bg-green-950 p-3 rounded-lg border border-green-200 dark:border-green-800">
                     <CheckCircle2 className="h-4 w-4 text-green-600" />
@@ -148,8 +217,7 @@ export default function ResultsViewer() {
                 )}
               </CardContent>
             </Card>
-
-            {/* Lesion Statistics Card */}
+            {/* ... باقي البطاقات ... */}
             <Card className="shadow-md">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -169,12 +237,11 @@ export default function ResultsViewer() {
                   </div>
                 </div>
 
-                {/* Lesion Locations List */}
                 {lesionLocations.length > 0 && (
                   <div className="mt-4 space-y-2">
                     <div className="text-xs font-semibold text-muted-foreground uppercase mb-2">Detected Locations</div>
                     <div className="max-h-[200px] overflow-y-auto space-y-1">
-                      {lesionLocations.map((lesion: any, idx: number) => (
+                      {lesionLocations.map((lesion, idx) => (
                         <div key={idx} className="flex items-center justify-between text-xs bg-muted/50 p-2 rounded border border-border">
                           <div className="flex items-center gap-2">
                             <Layers className="h-3 w-3 text-primary" />
@@ -214,7 +281,6 @@ export default function ResultsViewer() {
 
           {/* Right Column: Detailed Results */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Clinical Summary Table */}
             {reportSummary.length > 0 && (
               <Card className="shadow-lg">
                 <CardHeader>
@@ -235,7 +301,7 @@ export default function ResultsViewer() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {reportSummary.map((item: any, index: number) => (
+                        {reportSummary.map((item, index) => (
                           <tr key={index} className="hover:bg-muted/30 transition-colors">
                             <td className="py-3 px-4 font-medium border-r border-border">{item.parameter}</td>
                             <td className={`py-3 px-4 border-r border-border ${item.parameter === 'Diagnosis Classification' ? 'font-bold text-primary' : ''}`}>
@@ -251,7 +317,6 @@ export default function ResultsViewer() {
               </Card>
             )}
 
-            {/* Lesion Locations Table */}
             {lesionLocations.length > 0 && (
               <Card className="shadow-lg">
                 <CardHeader>
@@ -273,7 +338,7 @@ export default function ResultsViewer() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {lesionLocations.map((lesion: any, idx: number) => (
+                        {lesionLocations.map((lesion, idx) => (
                           <tr key={idx} className="hover:bg-muted/30 transition-colors">
                             <td className="py-3 px-4 font-medium border-r border-border">{lesion.lobe}</td>
                             <td className="py-3 px-4 border-r border-border">{lesion.side}</td>
@@ -288,7 +353,6 @@ export default function ResultsViewer() {
               </Card>
             )}
 
-            {/* MRI Images */}
             {imageUrls.length > 0 && (
               <Card className="shadow-lg">
                 <CardHeader>
@@ -296,20 +360,20 @@ export default function ResultsViewer() {
                     <Brain className="h-5 w-5 text-primary" />
                     MRI Scan Images
                   </CardTitle>
-                  <CardDescription>Processed T2-FLAIR sequences</CardDescription>
+                  <CardDescription>Processed T2-FLAIR sequences — <span className="text-red-500 font-medium">● Red markers indicate detected lesion areas</span></CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-3 gap-4">
-                    {imageUrls.map((url: string, idx: number) => (
+                  <div className="flex flex-wrap justify-center gap-4">
+                    {imageUrls.map((url, idx) => (
                       <div key={idx} className="relative group">
-                        <div className="aspect-square bg-black rounded-lg overflow-hidden border-2 border-border">
+                        <div className="w-[120px] h-[120px] bg-black rounded-lg overflow-hidden border-2 border-border flex items-center justify-center">
                           <img
                             src={url}
                             alt={`Slice ${idx + 1}`}
-                            className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+                            className="max-w-full max-h-full object-contain opacity-90 group-hover:opacity-100 transition-opacity"
                           />
                         </div>
-                        <div className="absolute bottom-2 left-2 bg-black/70 text-white text-xs px-2 py-1 rounded">
+                        <div className="absolute bottom-1 left-1 bg-black/70 text-white text-[10px] px-1.5 py-0.5 rounded">
                           Slice #{idx + 1}
                         </div>
                       </div>

@@ -32,9 +32,22 @@ export default function Login() {
     setIsLoading(true);
 
     try {
-      await AuthService.login(username, password);
+      const loginData = await AuthService.login(username, password);
+      if (loginData && loginData.access_token) {
+        // *** حفظ التوكن بالاسم الصحيح ***
+        localStorage.setItem('accessToken', loginData.access_token);
+        
+        // (اختياري ولكن موصى به) حفظ بيانات المستخدم للوصول السريع
+        if (loginData.user) {
+          localStorage.setItem('user', JSON.stringify(loginData.user));
+        }
+
       toast.success(t('login_page.success'));
       setLocation("/dashboard");
+      }else{
+        throw new Error("Login response did not include an access token.");
+      }
+
     } catch (error) {
       toast.error(t('login_page.invalid_credentials'));
       console.error(error);

@@ -52,9 +52,9 @@ export function Sidebar() {
       <div className="p-6 flex items-center justify-between">
         {!collapsed && (
           <div className="flex items-center gap-3">
-            <img src="/images/logo.png" alt="NeuroScan" className="w-8 h-8" />
+            <img src="/images/logo.png" alt="MS-DIAG" className="w-8 h-8" />
             <span className="font-bold text-xl text-sidebar-foreground tracking-tight">
-              NeuroScan
+              MS-DIAG
             </span>
           </div>
         )}

@@ -21,9 +21,15 @@ CREATE TABLE IF NOT EXISTS reports (
     diagnosis_result VARCHAR(50),
     lesion_count INT,
     total_volume FLOAT,
+    confidence FLOAT,
+    image_url VARCHAR(255),
+    recommendations TEXT,
+    report_summary JSON,
+    lesion_locations JSON,
+    doctor_id INT,
     report_date DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_patient FOREIGN KEY (patient_id) 
-        REFERENCES patients(id) 
+        REFERENCES patients(Patient_id) 
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

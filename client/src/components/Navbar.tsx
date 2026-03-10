@@ -44,7 +44,7 @@ export function Navbar() {
           <div className="w-7 h-7 bg-primary rounded-sm flex items-center justify-center text-primary-foreground font-bold text-sm">
             NS
           </div>
-          <span className="font-bold text-base hidden sm:inline-block tracking-tight">NeuroScan AI</span>
+          <span className="font-bold text-base hidden sm:inline-block tracking-tight">MS-DIAG AI</span>
         </div>
       </div>
 

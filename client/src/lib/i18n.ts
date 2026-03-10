@@ -5,7 +5,7 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 const resources = {
   en: {
     translation: {
-      "app_name": "NeuroScan",
+      "app_name": "MS-DIAG",
       "app_subtitle": "Advanced AI Diagnosis System for Multiple Sclerosis",
       "welcome": "Welcome back",
       "login": "Login",
@@ -45,7 +45,7 @@ const resources = {
       "theme": "Theme",
       "dark_mode": "Dark Mode",
       "light_mode": "Light Mode",
-      "copyright": "© 2026 NeuroScan AI. All rights reserved.",
+      "copyright": "© 2026 MS-DIAG AI. All rights reserved.",
       "nav": {
         "dashboard": "Dashboard",
         "patients": "Patients",
